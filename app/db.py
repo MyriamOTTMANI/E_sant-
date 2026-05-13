@@ -9,9 +9,13 @@ def get_connection():
             port=3306,
             user="root",
             password="root",
-            database="esante_db"
+            database="esante_db",
+            charset="utf8mb4",
+            collation="utf8mb4_unicode_ci",
+            use_unicode=True
         )
         return connection
+
     except Error as e:
         print("Erreur de connexion à MySQL :", e)
         return None
@@ -51,6 +55,7 @@ def test_connection():
         cursor = connection.cursor()
         cursor.execute("SELECT DATABASE();")
         database_name = cursor.fetchone()
+
         cursor.close()
         connection.close()
 
@@ -76,15 +81,21 @@ def get_user_by_credentials(username, password):
 # ADMIN
 # ---------------------------
 def get_admin_stats():
-    total_users = execute_select("SELECT COUNT(*) AS total FROM users", fetchone=True)
+    total_users = execute_select(
+        "SELECT COUNT(*) AS total FROM users",
+        fetchone=True
+    )
+
     total_doctors = execute_select(
         "SELECT COUNT(*) AS total FROM users WHERE role = 'doctor'",
         fetchone=True
     )
+
     total_patients = execute_select(
         "SELECT COUNT(*) AS total FROM users WHERE role = 'patient'",
         fetchone=True
     )
+
     total_appointments = execute_select(
         "SELECT COUNT(*) AS total FROM appointments",
         fetchone=True
@@ -134,11 +145,13 @@ def get_doctor_stats(doctor_id):
         (doctor_id,),
         fetchone=True
     )
+
     total_patients = execute_select(
         "SELECT COUNT(DISTINCT patient_id) AS total FROM appointments WHERE doctor_id = %s",
         (doctor_id,),
         fetchone=True
     )
+
     total_notes = execute_select(
         "SELECT COUNT(*) AS total FROM medical_notes WHERE doctor_id = %s",
         (doctor_id,),
@@ -241,6 +254,7 @@ def get_patient_notes(patient_id):
     """
     return execute_select(query, (patient_id,))
 
+
 # ---------------------------
 # WRITE OPERATIONS
 # ---------------------------
@@ -295,3 +309,69 @@ def cancel_patient_appointment_vulnerable(appointment_id, patient_id):
         WHERE id = %s AND patient_id = %s
     """
     return execute_write(query, (appointment_id, patient_id))
+
+
+# ---------------------------
+# ADMIN ACTIONS
+# ---------------------------
+def add_user(
+    username,
+    password,
+    full_name,
+    email,
+    role,
+    phone=None,
+    blood_type=None,
+    specialty=None
+):
+    query = """
+        INSERT INTO users (
+            username,
+            password,
+            full_name,
+            email,
+            role,
+            phone,
+            blood_type,
+            specialty
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+    """
+    return execute_write(
+        query,
+        (
+            username,
+            password,
+            full_name,
+            email,
+            role,
+            phone,
+            blood_type,
+            specialty
+        )
+    )
+
+
+def update_user(user_id, full_name, email, role, phone, blood_type, specialty):
+    query = """
+        UPDATE users
+        SET full_name = %s,
+            email = %s,
+            role = %s,
+            phone = %s,
+            blood_type = %s,
+            specialty = %s
+        WHERE id = %s
+    """
+    return execute_write(
+        query,
+        (
+            full_name,
+            email,
+            role,
+            phone,
+            blood_type,
+            specialty,
+            user_id
+        )
+    )

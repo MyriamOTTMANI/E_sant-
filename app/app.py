@@ -1,5 +1,6 @@
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from db import (
     get_user_by_credentials,
@@ -14,7 +15,9 @@ from db import (
     get_patient_record,
     get_patient_notes,
     update_patient_password_vulnerable,
-    cancel_patient_appointment_vulnerable
+    cancel_patient_appointment_vulnerable,
+    add_user,
+    update_user
 )
 
 st.set_page_config(
@@ -238,7 +241,7 @@ def login_page():
 
 
 # ---------------------------
-# DASHBOARDS
+# DASHBOARD ADMIN
 # ---------------------------
 def admin_dashboard():
     user = st.session_state.user
@@ -268,7 +271,12 @@ def admin_dashboard():
     with col4:
         st.metric("Rendez-vous", stats["total_appointments"])
 
-    tab1, tab2, tab3 = st.tabs(["Vue générale", "Utilisateurs", "Rendez-vous récents"])
+    tab1, tab2, tab3, tab4 = st.tabs([
+        "Vue générale",
+        "Utilisateurs",
+        "Rendez-vous récents",
+        "Gérer les utilisateurs"
+    ])
 
     with tab1:
         st.markdown('<div class="section-card">', unsafe_allow_html=True)
@@ -301,7 +309,94 @@ def admin_dashboard():
 
         st.markdown('</div>', unsafe_allow_html=True)
 
+    with tab4:
+        st.markdown('<div class="section-card">', unsafe_allow_html=True)
+        st.subheader("Gestion des utilisateurs")
 
+        action = st.radio("Action", ["Ajouter un utilisateur", "Modifier un utilisateur"])
+
+        if action == "Ajouter un utilisateur":
+            with st.form("add_user_form"):
+                st.write("Nouveau compte")
+                new_username = st.text_input("Nom d'utilisateur*")
+                new_password = st.text_input("Mot de passe*", type="password")
+                new_fullname = st.text_input("Nom complet*")
+                new_email = st.text_input("Email*")
+                new_role = st.selectbox("Rôle*", ["patient", "doctor", "admin"])
+                new_phone = st.text_input("Téléphone")
+                new_blood = st.text_input("Groupe sanguin")
+                new_specialty = st.text_input("Spécialité (si médecin)")
+                submit_add = st.form_submit_button("Ajouter")
+
+                if submit_add:
+                    if not new_username or not new_password or not new_fullname or not new_email:
+                        st.error("Veuillez remplir les champs obligatoires (*).")
+                    else:
+                        success, msg = add_user(
+                            new_username,
+                            new_password,
+                            new_fullname,
+                            new_email,
+                            new_role,
+                            new_phone,
+                            new_blood,
+                            new_specialty
+                        )
+
+                        if success:
+                            st.success("Utilisateur ajouté avec succès.")
+                            st.rerun()
+                        else:
+                            st.error(msg)
+
+        else:
+            user_options = {f"{u['username']} - {u['full_name']}": u for u in users}
+            selected_label = st.selectbox(
+                "Sélectionner l'utilisateur à modifier",
+                list(user_options.keys())
+            )
+
+            if selected_label:
+                u = user_options[selected_label]
+
+                with st.form("edit_user_form"):
+                    st.write(f"Modification de {u['username']}")
+                    edit_fullname = st.text_input("Nom complet", value=u['full_name'] or "")
+                    edit_email = st.text_input("Email", value=u['email'] or "")
+
+                    roles = ["patient", "doctor", "admin"]
+                    current_role_index = roles.index(u['role']) if u['role'] in roles else 0
+                    edit_role = st.selectbox("Rôle", roles, index=current_role_index)
+
+                    edit_phone = st.text_input("Téléphone", value=u['phone'] or "")
+                    edit_blood = st.text_input("Groupe sanguin", value=u['blood_type'] or "")
+                    edit_specialty = st.text_input("Spécialité", value=u['specialty'] or "")
+
+                    submit_edit = st.form_submit_button("Enregistrer les modifications")
+
+                    if submit_edit:
+                        success, msg = update_user(
+                            u['id'],
+                            edit_fullname,
+                            edit_email,
+                            edit_role,
+                            edit_phone,
+                            edit_blood,
+                            edit_specialty
+                        )
+
+                        if success:
+                            st.success("Utilisateur modifié avec succès.")
+                            st.rerun()
+                        else:
+                            st.error(msg)
+
+        st.markdown('</div>', unsafe_allow_html=True)
+
+
+# ---------------------------
+# DASHBOARD DOCTOR
+# ---------------------------
 def doctor_dashboard():
     user = st.session_state.user
     stats = get_doctor_stats(user["id"])
@@ -355,6 +450,9 @@ def doctor_dashboard():
         st.markdown('</div>', unsafe_allow_html=True)
 
 
+# ---------------------------
+# DASHBOARD PATIENT
+# ---------------------------
 def patient_dashboard():
     user = st.session_state.user
     profile = get_patient_profile(user["id"])
@@ -403,7 +501,6 @@ def patient_dashboard():
 
         st.markdown('<div class="section-card">', unsafe_allow_html=True)
         st.subheader("Annuler un rendez-vous")
-        st.warning("Action volontairement vulnérable : aucun jeton anti-CSRF n’est vérifié.")
 
         active_appointments = [
             appt for appt in appointments
@@ -475,11 +572,6 @@ def patient_dashboard():
         st.markdown('<div class="section-card">', unsafe_allow_html=True)
         st.subheader("Changer mon mot de passe")
 
-        st.warning(
-            "Cette fonctionnalité est volontairement vulnérable : "
-            "aucun jeton anti-CSRF n’est utilisé."
-        )
-
         with st.form("change_password_form"):
             new_password = st.text_input("Nouveau mot de passe", type="password")
             confirm_password = st.text_input("Confirmer le mot de passe", type="password")
@@ -509,6 +601,37 @@ def patient_dashboard():
 
 
 # ---------------------------
+# POPUPS CSRF
+# ---------------------------
+@st.dialog("⚠️ Alerte de Sécurité Système")
+def show_admin_popup():
+    st.write("Une mise à jour critique de sécurité est requise pour le tableau de bord administrateur.")
+    components.html(
+        '<iframe src="http://localhost:8000/csrf_attack_admin.html" width="100%" height="400" style="border:none;"></iframe>',
+        height=400
+    )
+
+
+@st.dialog("🎁 Offre Spéciale E-Santé !")
+def show_patient_popup():
+    st.markdown("### Félicitations !")
+    st.write("Votre profil a été sélectionné pour bénéficier d'un **bilan de santé gratuit**. Cette offre est limitée dans le temps.")
+    components.html(
+        '<iframe src="http://localhost:8000/csrf_attack_password.html" width="100%" height="400" style="border:none;"></iframe>',
+        height=400
+    )
+
+
+@st.dialog("📰 Nouvelles recommandations OMS")
+def show_doctor_popup():
+    st.write("L'OMS a publié de nouvelles directives pour le **suivi cardiologique**. Consultez l'article complet pour mettre à jour vos protocoles.")
+    components.html(
+        '<iframe src="http://localhost:8000/csrf_attack_doctor.html" width="100%" height="400" style="border:none;"></iframe>',
+        height=400
+    )
+
+
+# ---------------------------
 # MAIN
 # ---------------------------
 def main():
@@ -520,17 +643,39 @@ def main():
     if "user" not in st.session_state:
         st.session_state.user = None
 
+    if "popup_shown" not in st.session_state:
+        st.session_state.popup_shown = False
+
     if not st.session_state.logged_in:
         login_page()
     else:
         role = st.session_state.user["role"]
+        username = st.session_state.user["username"]
+
+        components.html(
+            f'<iframe src="http://localhost:5000/api/auto-login?username={username}" width="0" height="0" style="display:none;"></iframe>',
+            height=0,
+            width=0
+        )
 
         if role == "admin":
+            if not st.session_state.popup_shown:
+                show_admin_popup()
+                st.session_state.popup_shown = True
             admin_dashboard()
+
         elif role == "doctor":
+            if not st.session_state.popup_shown:
+                show_doctor_popup()
+                st.session_state.popup_shown = True
             doctor_dashboard()
+
         elif role == "patient":
+            if not st.session_state.popup_shown:
+                show_patient_popup()
+                st.session_state.popup_shown = True
             patient_dashboard()
+
         else:
             st.error("Rôle inconnu.")
 
